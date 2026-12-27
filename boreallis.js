@@ -13,6 +13,7 @@ button:hover{border-color:#aaf;filter:brightness(1.18)}
 :focus-visible{outline:2px solid #4ee9ff;outline-offset:3px}
 svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 /* --m gap to the screen edge, --c center of the profile circle from the corner, --s height of her stage */
+:host(.over-team) #wrap:not(.open){visibility:hidden;pointer-events:none}
 #wrap{--m:12px;--c:66px;--s:190px;--k:.56;--w:min(390px,100vw - 2*var(--m));--h:min(640px,var(--vh,100dvh) - 2*var(--m));
 position:fixed;right:0;bottom:var(--kb,0px);width:0;height:0;z-index:2147483000;color:#f7f8ff;font:16px/1.5 Jakarta,"Plus Jakarta Sans",system-ui,sans-serif}
 @media(min-width:700px){#wrap{--m:24px;--c:78px}}
@@ -84,13 +85,13 @@ form button{flex:none;width:48px;height:48px;display:grid;place-items:center;pad
 <button id="orb" aria-label="Hear Boreallis again, or stop her"></button>
 <div id="who" style="--i:1"><h2>Boreallis</h2><div id="status">Ready to help</div></div>
 <div id="log" role="log" style="--i:2"></div>
-<div id="asks" style="--i:3"><button>What apps do you have?</button><button>I can’t sign in</button><button>Talk to a person</button></div>
+<div id="asks" style="--i:3"><button>What apps do you have?</button><button>What is WebHub Hire?</button><button>Who is behind this?</button></div>
 <form id="form" style="--i:4">
-<input id="msg" autocomplete="off" aria-label="Message" placeholder="Ask Boreallis">
+<input id="msg" autocomplete="off" aria-label="Message" placeholder="Ask Boreallis" maxlength="1000">
 <button id="mic" type="button" aria-label="Speak your message"><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
 <button id="send" aria-label="Send"><svg viewBox="0 0 24 24"><path d="M12 20V4m-7 7 7-7 7 7"/></svg></button>
 </form>
-<p id="note" aria-live="polite" style="--i:5">Prototype with sample replies</p>
+<p id="note" aria-live="polite" style="--i:5">I’m an AI and can make mistakes. Please don’t share private details.</p>
 </section>
 <div id="aura"></div>
 <button id="tease">Hi! Need a hand?</button>
@@ -99,27 +100,32 @@ form button{flex:none;width:48px;height:48px;display:grid;place-items:center;pad
 <div id="badge" class="new" aria-hidden="true"><svg viewBox="0 0 36 34"><path d="M18 2C8.600 2 2 7.800 2 15.500c0 4.200 2 7.800 5.300 10.200L6 32l7.600-3.600c1.400.3 2.900.5 4.400.5 9.400 0 16-5.800 16-13.400S27.400 2 18 2Z"/></svg><b>1</b><span><i></i><i></i><i></i></span></div>
 </div>`;
 document.body.append(host);
+// Never cover the profile picker or a card's close button.
+const team = document.getElementById('team');
+if (team) new IntersectionObserver(([entry]) => {
+  host.classList.toggle('over-team',entry.isIntersecting);
+}, {rootMargin:'-65% 0px 0px 0px'}).observe(team);
 
 /* ============================================================
-   CONNECT YOUR BACKEND HERE
-   Return a string, or {text, audio} where audio is a URL or
-   blob URL. With audio, the glow follows the real volume.
+   HER BRAIN
+   Her answers come from the server at /api/agent, which keeps the
+   AI key private. Never put a key in this file: anyone can read it.
+   Return a string, or {text, audio} where audio is a URL.
    ============================================================ */
-async function getReply(message, history) {
-  // const r = await fetch('/api/agent', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({message, history})});
-  // return r.json();
-  await wait(1100);
-  const hit = SAMPLES.find(([words]) => words.test(message));
-  return hit ? hit[1] : 'Good question! This is only my prototype, so I don’t have that answer yet. Once my API is connected, I’ll be able to help.';
+async function getReply(history) {
+  const r = await fetch('/api/agent', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({history: history.slice(-12).map(({role, text}) => ({role, text: text.slice(0, 1000)}))}),
+    signal: AbortSignal.timeout(30000),
+  });
+  if (r.status === 429) return 'I’ve reached my limit for the moment. Please try again a little later.';
+  if (r.status === 503) return 'I’m not connected yet, so I can’t answer questions today. Please come back soon!';
+  if (!r.ok) throw new Error('agent ' + r.status);
+  const out = await r.json();
+  if (!out.text) throw new Error('empty reply');
+  return out;
 }
-const SAMPLES = [
-  [/person|human|agent|someone/i, 'Of course! Tell me your question first, and I’ll pass it along. That way you won’t have to repeat yourself.'],
-  [/sign|log ?in|password|email|account/i, 'Let’s get you back in. Check your inbox for a confirmation email, and look in spam too. If it isn’t there, I can help you request a new one.'],
-  [/app|make|build|product/i, 'Our first app is taking shape! It’s coming soon, and you’ll be able to preview it right on the WebHub Apps site.'],
-  [/bill|pay|refund|charge|price|cost/i, 'I can help with that. Which purchase is it about?'],
-  [/thank|great|awesome|cool|love/i, 'Aw, thank you! That made me glow.'],
-  [/^(hi|hey|hello|hola)\b/i, 'Hi there! I’m Boreallis. How can I help you today?'],
-];
+const NOTE = 'I’m an AI and can make mistakes. Please don’t share private details.';
 const HELLO = 'Hi, I’m Boreallis! Ask me anything about WebHub Apps. You can talk to me or type, whichever you like.';
 
 const $ = id => root.getElementById(id), now = () => performance.now();
@@ -189,7 +195,7 @@ async function speak(text, el, audio) {
   el.textContent = '';
   const spans = (text.match(/\S+\s*/g) || []).map(w => { const s = document.createElement('span'); s.textContent = w; el.append(s); return s; });
   let at = 0;
-  lines = (text.match(/[^.!?]+[.!?]*\s*/g) || [text]).map(raw => {
+  lines = (text.match(/\S[^]*?(?:[.!?]+["'”’)]*(?=\s|$)|$)\s*/g) || [text]).map(raw => {
     const p = plan(raw), mine = spans.slice(at, at += p.words.length);
     return {text: raw.trim(), p, start(speed = 1, gain = 1) { setState('speaking'); cur = {plan: p, spans: mine, t0: now(), speed, gain}; }};
   });
@@ -234,10 +240,10 @@ function bubble(who, text) {
 }
 async function send(text) {
   text = text.trim(); if (!text) return;
-  hush(); const id = turn;
-  $('msg').value = ''; bubble('me', text); history.push({role: 'user', text});
+  rec?.abort(); hush(); const id = turn;
+  $('note').textContent = NOTE; $('msg').value = ''; bubble('me', text); history.push({role: 'user', text});
   setState('thinking');
-  let r; try { r = await getReply(text, history); } catch { r = 'Sorry, I couldn’t connect just now. Please try again.'; }
+  let r; try { r = await getReply(history); } catch { r = 'Sorry, I couldn’t connect just now. Please try again.'; }
   if (id !== turn) return;
   const out = typeof r === 'string' ? {text: r} : r;
   history.push({role: 'agent', text: out.text});
@@ -258,10 +264,11 @@ function listen() {
   r.onresult = e => { final = [...e.results].map(x => x[0].transcript).join(''); $('msg').value = final; setLevel(.75); };
   r.onerror = e => {
     failed = true;
+    if (e.error === 'aborted') return; // she was closed while listening
     $('note').textContent = e.error === 'no-speech' ? 'I didn’t hear anything. Try again?' : 'Voice input isn’t available here, so type to me instead';
     if (/not-allowed|audio-capture|service/.test(e.error)) $('mic').hidden = true;
   };
-  r.onend = () => { rec = null; if (!open) return $('mic').classList.remove('on'); $('mic').classList.remove('on'); if (state === 'listening') setState('idle'); if (final && !failed) send(final); };
+  r.onend = () => { rec = null; if (!failed) $('note').textContent = NOTE; if (!open) return $('mic').classList.remove('on'); $('mic').classList.remove('on'); if (state === 'listening') setState('idle'); if (final && !failed) send(final); };
   $('mic').classList.add('on'); setState('listening'); $('note').textContent = 'Listening. Tap the microphone to finish';
   try { r.start(); } catch { r.onerror({error: 'not-allowed'}); r.onend(); }
 }
@@ -403,7 +410,7 @@ function toggle(want = !open, quiet) {
   open = want; $('wrap').classList.toggle('open', open);
   $('card').inert = !open; $('launch').inert = open; $('launch').setAttribute('aria-expanded', open);
   $('tease').hidden = true; if (open) setBadge(0);
-  if (!open) { rec?.abort(); if (state !== 'thinking') { hush(); setState('idle'); } $('launch').focus({preventScroll: true}); return; }
+  if (!open) { rec?.abort(); $('note').textContent = NOTE; if (state !== 'thinking') { hush(); setState('idle'); } $('launch').focus({preventScroll: true}); return; }
   if (matchMedia('(pointer:fine)').matches) $('msg').focus({preventScroll: true}); else $('close').focus({preventScroll: true});
   if (!greeted && !quiet) {
     greeted = true; history.push({role: 'agent', text: HELLO});
